@@ -1705,10 +1705,7 @@
   }
 
   async function saveInventoryItem(itemId, fields) {
-    await fetch(`${API}/${currentSlug}/categories/inventory/items/${itemId}`, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
-    });
-    await refreshDetail();
+    await saveItemField("inventory", itemId, fields);
   }
 
   // ===== 집기 탭: 분류(그룹)별로 묶어서 품목·수량·준비완료 관리 =====
@@ -1784,10 +1781,7 @@
     }
     qtySelect.value = String(Math.min(100, Math.max(1, startQty || 1)));
     qtySelect.addEventListener("change", async () => {
-      await fetch(`${API}/${currentSlug}/categories/supplies/items/${it.id}`, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ qty: qtySelect.value }),
-      });
-      await refreshDetail();
+      await saveItemField("supplies", it.id, { qty: qtySelect.value });
     });
 
     const oxBtn = document.createElement("button");
@@ -1820,11 +1814,8 @@
     wrap.appendChild(panelEl);
 
     const saveSubItems = async (next) => {
-      await fetch(`${API}/${currentSlug}/categories/supplies/items/${it.id}`, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subItems: next }),
-      });
-      supSubOpen.add(it.id); // 저장 후에도 패널은 열린 채로 유지
-      await refreshDetail();
+      supSubOpen.add(it.id); // 저장 후에도 패널은 열린 채로 유지 — 낙관적 렌더 전에 미리 열어둠
+      await saveItemField("supplies", it.id, { subItems: next });
     };
 
     function renderPanel() {
@@ -2015,11 +2006,7 @@
 
       const soldInput = numInput(it.soldPc, "0");
       soldInput.addEventListener("change", async () => {
-        await fetch(`${API}/${currentSlug}/categories/inventory/items/${it.id}`, {
-          method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ soldPc: soldInput.value }),
-        });
-        await refreshDetail();
+        await saveItemField("inventory", it.id, { soldPc: soldInput.value });
       });
 
       row.append(nameEl, takenEl, span("unit", "판매"), soldInput, span("unit", "개"));
@@ -2454,11 +2441,29 @@
     document.getElementById("floorplan-modal").style.display = "none";
   });
 
+  function findItem(catId, itemId) {
+    const cat = currentEvent.categories.find((c) => c.id === catId);
+    return cat ? cat.items.find((x) => x.id === itemId) : null;
+  }
+
+  // 화면을 먼저 즉시 업데이트하고 저장은 뒤에서 처리 — 매번 서버 왕복(저장+다시불러오기)이
+  // 끝날 때까지 기다리면 렌더 무료 플랜 지연 때문에 터치해도 한참 반응이 없는 것처럼 느껴짐.
+  // 저장이 실패하면 서버 최신 상태로 다시 맞춤.
+  async function saveItemField(catId, itemId, fields) {
+    const it = findItem(catId, itemId);
+    if (it) { Object.assign(it, fields); renderDetail(); }
+    try {
+      const res = await fetch(`${API}/${currentSlug}/categories/${catId}/items/${itemId}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
+      });
+      if (!res.ok) throw new Error("save failed");
+    } catch (err) {
+      await refreshDetail();
+    }
+  }
+
   async function toggleItem(catId, itemId, done) {
-    await fetch(`${API}/${currentSlug}/categories/${catId}/items/${itemId}`, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done }),
-    });
-    await refreshDetail();
+    await saveItemField(catId, itemId, { done });
   }
 
   function startEditItem(catId, item, textEl) {
